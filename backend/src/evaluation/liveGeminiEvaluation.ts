@@ -159,12 +159,12 @@ export function scoreLiveGeminiCase(
   let correctFields = 0;
 
   for (const [index, expected] of testCase.expectedRecords.entries()) {
-    const actual = extraction.records[index] as Record<string, unknown> | undefined;
+    const actual = extraction.records[index];
     for (const key of Object.keys(expected) as Array<keyof CRMRecord>) {
       // Missing rows count as incorrect predictions instead of disappearing
       // from the field-accuracy denominator.
       fieldChecks += 1;
-      if (actual && normalized(actual[key as string], key) === normalized(expected[key], key)) {
+      if (actual && normalized(actual[key], key) === normalized(expected[key], key)) {
         correctFields += 1;
       }
     }
