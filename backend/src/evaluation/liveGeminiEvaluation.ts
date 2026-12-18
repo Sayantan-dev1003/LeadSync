@@ -3,7 +3,6 @@ import type { CRMRecord, RawRow } from '../types';
 import type { ValidatedMappingPlan } from '../services/geminiToolOrchestrator.service';
 import { extractBatch } from '../services/aiExtractor.service';
 import { planMappingsWithTools } from '../services/geminiToolOrchestrator.service';
-import { sanitizeLogMessage } from '../lib/sanitizer';
 
 export interface LiveGeminiCase {
   id: string;
@@ -235,7 +234,7 @@ export async function runLiveGeminiEvaluation(
         failureReasons.push('Gemini mapping planner used fallback or did not return a validated plan.');
       }
     } catch (error) {
-      failureReasons.push(`Mapping planner: ${sanitizeLogMessage(error instanceof Error ? error.message : 'unknown error')}`);
+      failureReasons.push('Mapping planner failed; inspect sanitized server-side diagnostics.');
     }
 
     try {
@@ -244,7 +243,7 @@ export async function runLiveGeminiEvaluation(
       skipped = extraction.skipped;
       failed = extraction.failed;
     } catch (error) {
-      failureReasons.push(`Batch extraction: ${sanitizeLogMessage(error instanceof Error ? error.message : 'unknown error')}`);
+      failureReasons.push('Batch extraction failed; inspect sanitized server-side diagnostics.');
     }
 
     const scored = scoreLiveGeminiCase(testCase, actualMappings, { records, skipped, failed });
