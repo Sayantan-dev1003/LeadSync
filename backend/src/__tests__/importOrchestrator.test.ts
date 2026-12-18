@@ -16,10 +16,12 @@ jest.mock('../services/geminiToolOrchestrator.service', () => ({
 
 import { orchestrateImport } from '../services/importOrchestrator.service';
 import { extractBatch, withRetry } from '../services/aiExtractor.service';
+import { planMappingsWithTools } from '../services/geminiToolOrchestrator.service';
 import type { RawRow, SSEEvent, CRMRecord, SkippedRow, FailedRow } from '../types';
 
 const mockExtractBatch = extractBatch as jest.MockedFunction<typeof extractBatch>;
 const mockWithRetry = withRetry as jest.MockedFunction<typeof withRetry>;
+const mockPlanMappings = planMappingsWithTools as jest.MockedFunction<typeof planMappingsWithTools>;
 
 function makeRecord(email: string): CRMRecord {
   return {
@@ -47,7 +49,9 @@ function makeRawRows(count: number): RawRow[] {
 
 beforeEach(() => {
   jest.resetAllMocks();
-  // Default withRetry just calls fn()
+  // Keep this unit suite isolated from the Gemini network; mapping has its own tests.
+  mockPlanMappings.mockResolvedValue({ plan: null, fallbackOccurred: true });
+  // Default withRetry just calls fn().
   mockWithRetry.mockImplementation(async (fn) => fn());
 });
 
