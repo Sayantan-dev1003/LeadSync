@@ -14,7 +14,10 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test:integration": "jest --runInBand --forceExit src/__tests__/postgres.integration.test.ts",
+    "test:load": "jest --runInBand --forceExit src/__tests__/largeImportPipeline.test.ts",
+    "evaluate:gemini:live": "ts-node src/evaluation/runLiveGeminiEvaluation.ts --live"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
