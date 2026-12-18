@@ -175,7 +175,9 @@ export function scoreLiveGeminiCase(
   const skippedRows = extraction.skipped.length;
   const allExpectedRowsExtracted = extractedRows === testCase.expectedRecords.length &&
     failedRows === 0 && skippedRows === 0;
-  const passed = correctMappings === testCase.expectedMappings.length &&
+  const exactMappingSet = actualMappings.length === testCase.expectedMappings.length;
+  const passed = exactMappingSet &&
+    correctMappings === testCase.expectedMappings.length &&
     correctFields === fieldChecks && fieldChecks > 0 && allExpectedRowsExtracted;
 
   return {
@@ -189,7 +191,9 @@ export function scoreLiveGeminiCase(
     failedRows,
     skippedRows,
     failureReasons: [
-      ...(correctMappings !== testCase.expectedMappings.length ? ['Expected source-to-CRM mappings did not all match.'] : []),
+      ...(correctMappings !== testCase.expectedMappings.length || !exactMappingSet
+        ? ['Expected source-to-CRM mappings did not match exactly (missing or unexpected mappings).']
+        : []),
       ...(correctFields !== fieldChecks ? ['One or more extracted fields differed from the labelled fixture.'] : []),
       ...(!allExpectedRowsExtracted ? ['Expected rows were skipped, failed, or not returned.'] : []),
     ],
