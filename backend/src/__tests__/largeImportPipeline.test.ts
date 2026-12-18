@@ -1,5 +1,5 @@
 import { orchestrateImport } from '../services/importOrchestrator.service';
-import { extractBatch } from '../services/aiExtractor.service';
+import { extractBatch, withRetry } from '../services/aiExtractor.service';
 import type { CRMRecord, RawRow, SSEEvent } from '../types';
 
 jest.mock('../services/aiExtractor.service', () => ({
@@ -12,6 +12,7 @@ jest.mock('../services/geminiToolOrchestrator.service', () => ({
 }));
 
 const mockExtractBatch = extractBatch as jest.MockedFunction<typeof extractBatch>;
+const mockWithRetry = withRetry as jest.MockedFunction<typeof withRetry>;
 
 function makeRecord(email: string): CRMRecord {
   return {
@@ -36,6 +37,7 @@ function makeRecord(email: string): CRMRecord {
 describe('large CSV import pipeline', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    mockWithRetry.mockImplementation(async (fn) => fn());
   });
 
   it(
@@ -52,10 +54,7 @@ describe('large CSV import pipeline', () => {
       mockExtractBatch.mockImplementation(async (batch) => {
         activeBatches += 1;
         maximumActiveBatches = Math.max(maximumActiveBatches, activeBatches);
-
-        // Yield to the event loop so overlapping batches can be observed.
         await new Promise((resolve) => setTimeout(resolve, 2));
-
         const records = batch.map((row) => makeRecord(String(row.Email)));
         activeBatches -= 1;
         return { records, skipped: [], failed: [] };
@@ -83,7 +82,6 @@ describe('large CSV import pipeline', () => {
 
       const progressEvents = events.filter((event) => event.type === 'progress');
       expect(progressEvents).toHaveLength(251);
-      expect(progressEvents.every((event) => event.type === 'progress')).toBe(true);
     },
     20000
   );
