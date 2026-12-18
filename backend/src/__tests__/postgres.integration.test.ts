@@ -74,10 +74,14 @@ postgresDescribe('PostgreSQL import integrity integration', () => {
     }
 
     // Hard safety guard: only the dedicated disposable CI/test database is allowed.
-    const databaseName = new URL(rawDatabaseUrl).pathname.replace(/^\/+/, '');
-    if (databaseName !== 'leadsync_test') {
+    const databaseUrl = new URL(rawDatabaseUrl);
+    const databaseName = databaseUrl.pathname.replace(/^\/+/, '');
+    if (
+      databaseName !== 'leadsync_test' ||
+      !['localhost', '127.0.0.1'].includes(databaseUrl.hostname)
+    ) {
       throw new Error(
-        'Refusing PostgreSQL integration tests: DATABASE_URL must target the dedicated leadsync_test database.'
+        'Refusing PostgreSQL integration tests: DATABASE_URL must target localhost/127.0.0.1 and the dedicated leadsync_test database.'
       );
     }
 
