@@ -81,7 +81,7 @@ LeadSync solves these problems through a **three-phase, AI-assisted, human-gated
 - 🛡️ **Human-in-the-Loop Mandatory** — production CRM tables are never mutated by AI; every write requires explicit human approval.
 - ⚡ **Real-Time SSE Streaming** — batch-by-batch progress streamed live to the browser during Gemini extraction.
 - 🔒 **Defense-in-Depth Security** — Google OAuth 2.0 with PKCE, server-side sessions, CSRF protection, Zod strict validation, and PII sanitizer on all logs.
-- 🧪 **263 Tests Passing** — 219 backend tests (12 suites) + 44 frontend tests (4 suites), plus a 26-scenario quantitative agent reliability evaluation framework.
+- 🧪 **Automated Quality Checks** — Jest unit/API tests, a 26-scenario deterministic agent evaluation, an isolated PostgreSQL integration suite, and a 5,001-row bounded-concurrency pipeline test.
 - 🧹 **Guaranteed PII Purge** — staged PII JSON is wiped immediately on approval, rejection, or 24-hour TTL expiry — never retained longer than necessary.
 - 📊 **Full Token & Cost Observability** — Gemini `usageMetadata` tracked per import, structured audit logs with correlation IDs, PII-safe sanitizer on all log output.
 - 🎭 **Virtualized Performance** — `@tanstack/react-virtual` with dynamic row measurement for 60fps scrolling over thousands of extracted rows.
@@ -1196,18 +1196,18 @@ docker compose exec backend npx prisma studio
 ### Unit Tests
 
 Backend unit tests cover individual service functions in isolation using mocked dependencies:
-- Zod schema validation edge cases ([`zodSchemas.test.ts`](backend/src/tests/zodSchemas.test.ts))
-- Row validation logic and skip rules ([`validators.test.ts`](backend/src/tests/validators.test.ts))
-- CSV parser service ([`csvParser.test.ts`](backend/src/tests/csvParser.test.ts))
-- Tool registry allowlist and argument validation ([`tools.test.ts`](backend/src/tests/tools.test.ts))
+- Zod schema validation edge cases ([`zodSchemas.test.ts`](backend/src/__tests__/zodSchemas.test.ts))
+- Row validation logic and skip rules ([`validators.test.ts`](backend/src/__tests__/validators.test.ts))
+- CSV parser service ([`csvParser.test.ts`](backend/src/__tests__/csvParser.test.ts))
+- Tool registry allowlist and argument validation ([`tools.test.ts`](backend/src/__tests__/tools.test.ts))
 
 ### Integration Tests
 
 Backend integration tests cover multi-service workflows:
-- Full approval and rejection lifecycle ([`approvalWorkflow.test.ts`](backend/src/tests/approvalWorkflow.test.ts))
-- Import orchestrator pipeline ([`importOrchestrator.test.ts`](backend/src/tests/importOrchestrator.test.ts))
-- Tool integration workflow ([`toolIntegrationWorkflow.test.ts`](backend/src/tests/toolIntegrationWorkflow.test.ts))
-- Authentication flows ([`auth.test.ts`](backend/src/tests/auth.test.ts))
+- Mocked workflow tests for approval/rejection and tool orchestration.
+- Real PostgreSQL transaction tests for concurrent approval, approval-vs-rejection, rollback, and retention cleanup ([`postgres.integration.test.ts`](backend/src/__tests__/postgres.integration.test.ts)).
+- Large-import pipeline stress test with 5,001 synthetic rows, 251 batches, and a measured concurrency ceiling ([`largeImportPipeline.test.ts`](backend/src/__tests__/largeImportPipeline.test.ts)).
+- Orchestrator unit tests stub the mapping planner and do not call Gemini.
 
 ### API Tests
 
@@ -1233,9 +1233,18 @@ A dedicated **quantitative agent reliability evaluation framework** (`backend/sr
 ### Running the Test Suite
 
 ```bash
-# Backend tests (219 tests, 12 suites)
+# Deterministic backend Jest tests (no live Gemini calls)
 cd backend
 npm test
+
+# Run the 5,001-row concurrency test separately
+npm run test:load
+
+# PostgreSQL integration tests — LOCAL DISPOSABLE DATABASE ONLY.
+# Create a local database named leadsync_test, then apply migrations.
+export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/leadsync_test"
+npx prisma migrate deploy
+RUN_POSTGRES_INTEGRATION=true npm run test:integration
 
 # Backend tests with coverage report
 npm run test:coverage
@@ -1243,8 +1252,12 @@ npm run test:coverage
 # Agent evaluation — deterministic CI mode (26 scenarios, zero API cost)
 npm run evaluate:agent
 
-# Agent evaluation — live Gemini mode (requires GEMINI_API_KEY)
+# Existing agent scenario evaluator in live mode (requires GEMINI_API_KEY)
 npm run evaluate:agent:live
+
+# Labelled synthetic CSV evaluation against real Gemini (explicit API-cost opt-in)
+# Runs at most three fixtures sequentially; use --limit=1 for a single case.
+npm run evaluate:gemini:live -- --limit=1
 
 # Frontend tests (44 tests, 4 suites)
 cd frontend
@@ -1255,11 +1268,7 @@ cd backend && npm run build
 cd ../frontend && npm run build
 ```
 
-**Expected output (backend):**
-```
-Test Suites: 12 passed, 12 total
-Tests:       219 passed, 219 total
-```
+**CI additionally runs** the PostgreSQL integration suite and the 5,001-row import stress test. Their results are reported by GitHub Actions and should be read from the corresponding workflow run; local deterministic Jest totals do not include the live Gemini API evaluation.
 
 **Expected output (frontend):**
 ```
@@ -1279,11 +1288,13 @@ LeadSync uses **GitHub Actions** for continuous integration on every push and pu
 Push / Pull Request to main
          │
          ├──► Job 1: Backend Test & Build (ubuntu-latest)
-         │       ├── Setup Node.js 20
-         │       ├── npm ci
-         │       ├── npx prisma generate
-         │       ├── npm test  (219 tests)
-         │       └── npm run build  (tsc compile)
+         │       ├── Start isolated PostgreSQL 16 service
+         │       ├── npm ci + npx prisma generate
+         │       ├── npx prisma migrate deploy
+         │       ├── npm test (mocked/deterministic tests)
+         │       ├── npm run test:integration (real PostgreSQL)
+         │       ├── npm run test:load (5,001 synthetic rows)
+         │       └── npm run build (TypeScript compile)
          │
          └──► Job 2: Frontend Test & Build (ubuntu-latest)
                  ├── Setup Node.js 20
@@ -1296,7 +1307,7 @@ Push / Pull Request to main
 
 | Variable | CI Value | Notes |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/groweasy_ci` | Local PostgreSQL in CI |
+| `DATABASE_URL` | `postgresql://postgres:postgres@127.0.0.1:5432/leadsync_test` | Ephemeral PostgreSQL 16 service in CI |
 | `GEMINI_API_KEY` | `test-gemini-api-key` | Tests use mocked Gemini — no live API calls in CI |
 | `JWT_SECRET` | Hardcoded CI value | 32+ character test secret |
 
