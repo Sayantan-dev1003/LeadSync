@@ -75,4 +75,17 @@ describe('live Gemini evaluation fixtures and scoring', () => {
     expect(result.passed).toBe(false);
     expect(result.failureReasons.length).toBeGreaterThan(0);
   });
+
+  it('counts missing extracted rows in the field-accuracy denominator', () => {
+    const testCase = LIVE_GEMINI_CASES[0];
+    const result = scoreLiveGeminiCase(
+      testCase,
+      testCase.expectedMappings,
+      { records: [], skipped: [], failed: [] }
+    );
+
+    expect(result.fieldChecks).toBe(Object.keys(testCase.expectedRecords[0]).length);
+    expect(result.correctFields).toBe(0);
+    expect(result.passed).toBe(false);
+  });
 });
