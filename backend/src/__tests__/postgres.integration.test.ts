@@ -1,6 +1,7 @@
 import express from 'express';
 import type { AddressInfo } from 'net';
 import type { Server } from 'http';
+import type { RequestHandler } from 'express';
 import { randomUUID } from 'crypto';
 import { PendingImportStatus } from '@prisma/client';
 import prisma from '../lib/prisma';
@@ -13,7 +14,6 @@ const postgresDescribe = enabled ? describe : describe.skip;
 postgresDescribe('PostgreSQL import integrity integration', () => {
   let server: Server | undefined;
   let baseUrl: string;
-  let sessionToken: string;
   let filenamePrefix: string;
 
   const ownerEmail = 'leadsync-ci-owner@example.test';
@@ -61,7 +61,7 @@ postgresDescribe('PostgreSQL import integrity integration', () => {
   async function post(path: string): Promise<{ status: number; body: any }> {
     const response = await fetch(`${baseUrl}${path}`, {
       method: 'POST',
-      headers: { cookie: `leadsync_session=${sessionToken}` },
+      headers: { 'content-type': 'application/json' },
     });
     const body = await response.json().catch(() => ({}));
     return { status: response.status, body };
@@ -106,19 +106,22 @@ postgresDescribe('PostgreSQL import integrity integration', () => {
     }
 
     filenamePrefix = `it-${randomUUID()}-`;
-    sessionToken = randomUUID();
-    await prisma.session.create({
-      data: {
-        sessionToken,
-        googleSub: ownerGoogleSub,
+
+    // The integration suite targets PostgreSQL transaction semantics, not
+    // cookie/OAuth behavior (covered independently by auth.test.ts). Inject a
+    // synthetic owner principal only inside this ephemeral loopback test server.
+    const testOwnerPrincipal: RequestHandler = (req, _res, next) => {
+      req.user = {
+        id: ownerGoogleSub,
+        role: 'owner',
         email: ownerEmail,
         name: 'Synthetic CI Owner',
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-      },
-    });
+      };
+      next();
+    };
 
     const app = express();
-    app.use('/api/imports', importsRouter);
+    app.use('/api/imports', testOwnerPrincipal, importsRouter);
     server = await new Promise<Server>((resolve, reject) => {
       const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
       instance.on('error', reject);
@@ -141,9 +144,6 @@ postgresDescribe('PostgreSQL import integrity integration', () => {
   afterAll(async () => {
     if (server) {
       await new Promise<void>((resolve) => server!.close(() => resolve()));
-    }
-    if (sessionToken) {
-      await prisma.session.deleteMany({ where: { sessionToken } });
     }
     await prisma.$disconnect();
   });
