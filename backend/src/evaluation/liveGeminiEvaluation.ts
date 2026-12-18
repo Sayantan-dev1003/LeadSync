@@ -1,5 +1,6 @@
 import { performance } from 'perf_hooks';
 import type { CRMRecord, RawRow } from '../types';
+import type { ValidatedMappingPlan } from '../services/geminiToolOrchestrator.service';
 import { extractBatch } from '../services/aiExtractor.service';
 import { planMappingsWithTools } from '../services/geminiToolOrchestrator.service';
 import { sanitizeLogMessage } from '../lib/sanitizer';
@@ -157,16 +158,14 @@ export function scoreLiveGeminiCase(
 
   let fieldChecks = 0;
   let correctFields = 0;
-  let expectedRecordCount = 0;
 
   for (const [index, expected] of testCase.expectedRecords.entries()) {
     const actual = extraction.records[index] as Record<string, unknown> | undefined;
-    if (!actual) continue;
-
-    expectedRecordCount += 1;
     for (const key of Object.keys(expected) as Array<keyof CRMRecord>) {
+      // Missing rows count as incorrect predictions instead of disappearing
+      // from the field-accuracy denominator.
       fieldChecks += 1;
-      if (normalized(actual[key as string], key) === normalized(expected[key], key)) {
+      if (actual && normalized(actual[key as string], key) === normalized(expected[key], key)) {
         correctFields += 1;
       }
     }
@@ -219,6 +218,7 @@ export async function runLiveGeminiEvaluation(
   for (const testCase of selectedCases) {
     const caseStartedAt = performance.now();
     const failureReasons: string[] = [];
+    let mappingPlan: ValidatedMappingPlan | null = null;
     let actualMappings: Array<{ source: string; target: string }> = [];
     let records: CRMRecord[] = [];
     let skipped: unknown[] = [];
@@ -229,8 +229,9 @@ export async function runLiveGeminiEvaluation(
         correlationId: `live-eval-${testCase.id}`,
         importId: `live-eval-${testCase.id}`,
       });
-      actualMappings = mappingResult.plan?.mappings ?? [];
-      if (mappingResult.fallbackOccurred || !mappingResult.plan) {
+      mappingPlan = mappingResult.plan;
+      actualMappings = mappingPlan?.mappings ?? [];
+      if (mappingResult.fallbackOccurred || !mappingPlan) {
         failureReasons.push('Gemini mapping planner used fallback or did not return a validated plan.');
       }
     } catch (error) {
@@ -238,9 +239,7 @@ export async function runLiveGeminiEvaluation(
     }
 
     try {
-      const extraction = await extractBatch(testCase.rows, actualMappings.length > 0
-        ? { mappings: actualMappings, toolCallsExecuted: [] } as any
-        : null);
+      const extraction = await extractBatch(testCase.rows, mappingPlan);
       records = extraction.records;
       skipped = extraction.skipped;
       failed = extraction.failed;
@@ -261,7 +260,10 @@ export async function runLiveGeminiEvaluation(
   const totalFieldChecks = results.reduce((sum, result) => sum + result.fieldChecks, 0);
   const correctFields = results.reduce((sum, result) => sum + result.correctFields, 0);
   const expectedRows = selectedCases.reduce((sum, testCase) => sum + testCase.expectedRecords.length, 0);
-  const extractedRows = results.reduce((sum, result) => sum + result.extractedRows, 0);
+  const extractedRows = results.reduce(
+    (sum, result, index) => sum + Math.min(result.extractedRows, selectedCases[index].expectedRecords.length),
+    0
+  );
 
   return {
     mode: 'live-gemini',
