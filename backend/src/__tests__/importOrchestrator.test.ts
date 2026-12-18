@@ -9,6 +9,11 @@ jest.mock('../services/aiExtractor.service', () => ({
   withRetry: jest.fn((fn: () => Promise<unknown>, _maxAttempts?: number) => fn()),
 }));
 
+// Mapping planning is tested separately; never call Gemini from this unit suite.
+jest.mock('../services/geminiToolOrchestrator.service', () => ({
+  planMappingsWithTools: jest.fn().mockResolvedValue({ plan: null, fallbackOccurred: true }),
+}));
+
 import { orchestrateImport } from '../services/importOrchestrator.service';
 import { extractBatch, withRetry } from '../services/aiExtractor.service';
 import type { RawRow, SSEEvent, CRMRecord, SkippedRow, FailedRow } from '../types';
