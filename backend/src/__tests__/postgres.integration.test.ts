@@ -89,6 +89,22 @@ postgresDescribe('PostgreSQL import integrity integration', () => {
     process.env.OWNER_GOOGLE_SUB = ownerGoogleSub;
     await prisma.$connect();
 
+    // The retention service intentionally sweeps every expired/rejected row.
+    // Refuse to run if the disposable database is not empty before this suite.
+    const existingCounts = await Promise.all([
+      prisma.pendingImport.count(),
+      prisma.import.count(),
+      prisma.lead.count(),
+      prisma.skippedRow.count(),
+      prisma.session.count(),
+      prisma.oAuthState.count(),
+    ]);
+    if (existingCounts.some((count) => count !== 0)) {
+      throw new Error(
+        'Refusing PostgreSQL integration tests: leadsync_test must be empty before the suite starts.'
+      );
+    }
+
     filenamePrefix = `it-${randomUUID()}-`;
     sessionToken = randomUUID();
     await prisma.session.create({
