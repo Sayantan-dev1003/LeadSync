@@ -6,15 +6,32 @@ on:
   pull_request:
     branches: [main, master]
 
+permissions:
+  contents: read
+
 jobs:
   backend-test-and-build:
     name: Backend Test & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: leadsync_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d leadsync_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: backend
     env:
-      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/groweasy_ci"
+      DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/leadsync_test"
       GEMINI_API_KEY: "test-gemini-api-key"
       JWT_SECRET: "ci-secret-key-at-least-32-characters-long-for-hmac-sha256"
       ALLOW_DEV_ANONYMOUS: "false"
@@ -35,8 +52,19 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
-      - name: Run backend tests
+      - name: Apply migrations to isolated CI database
+        run: npx prisma migrate deploy
+
+      - name: Run deterministic backend tests
         run: npm test
+
+      - name: Run real PostgreSQL integration tests
+        env:
+          RUN_POSTGRES_INTEGRATION: "true"
+        run: npm run test:integration
+
+      - name: Run large-import concurrency test
+        run: npm run test:load
 
       - name: Build backend
         run: npm run build
